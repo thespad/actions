@@ -37,14 +37,14 @@ jobs:
         id: git-check
         run: |
           CURL_ARGS=("--fail" "--connect-timeout" 2 "--retry" 5 "--retry-max-time" 30 "--retry-connrefused" "--silent" "--show-error" "--location")
-          BASE=$(curl "${CURL_ARGS[@]}" https://api.github.com/repos/linuxserver/docker-baseimage-${{ inputs.baseimage }}/releases)
+          BASE=$(curl "${CURL_ARGS[@]}" -H "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" https://api.github.com/repos/linuxserver/docker-baseimage-${{ inputs.baseimage }}/releases)
           if [ -z "${BASE}" ] || [ "${BASE}" == "null" ]; then
               echo "*** Could not get valid base image version. Check inputs. ***"
               exit 1
           fi
           BASETIME=$(date -d $(echo $BASE | \
             jq -r 'first(.[] | select(.tag_name | match("(${{ inputs.basebranch }})-[0-9a-z]{8}") | .captures[].string) .published_at)') +%s)
-          RELEASETIME=$(date -d $(curl "${CURL_ARGS[@]}" "https://api.github.com/repos/${{ inputs.repo_owner }}/docker-${{ inputs.app_name }}/releases" | \
+          RELEASETIME=$(date -d $(curl "${CURL_ARGS[@]}" -H "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" "https://api.github.com/repos/${{ inputs.repo_owner }}/docker-${{ inputs.app_name }}/releases" | \
             jq -r 'first(.[] | select(.target_commitish == "${{ inputs.branch_name }}")).published_at') +%s)
           if [ $BASETIME -le $RELEASETIME ]; then
               echo "*** Baseimage release is older than latest container release, skipping ***"
@@ -69,7 +69,7 @@ jobs:
         id: gen_tags
         run: |
           CURL_ARGS=("--fail" "--connect-timeout" 2 "--retry" 5 "--retry-max-time" 30 "--retry-connrefused" "--silent" "--show-error" "--location")
-          IMAGE_RELEASE=$(curl "${CURL_ARGS[@]}" "https://api.github.com/repos/${{ inputs.repo_owner }}/docker-${{ inputs.app_name }}/releases" | jq -r 'last((sort_by(.published_at) | .[] | select(.target_commitish == "${{ inputs.branch_name }}") | .tag_name))')
+          IMAGE_RELEASE=$(curl "${CURL_ARGS[@]}" -H "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" "https://api.github.com/repos/${{ inputs.repo_owner }}/docker-${{ inputs.app_name }}/releases" | jq -r 'last((sort_by(.published_at) | .[] | select(.target_commitish == "${{ inputs.branch_name }}") | .tag_name))')
           APP_VERSION=$(echo $IMAGE_RELEASE | awk -F'-spad' '{print $1}')
           SPAD_VERSION=$(( $(echo $IMAGE_RELEASE | awk -F'-spad' '{print $2}')+1 ))
           RELEASE_TAG=$APP_VERSION-spad$(printf $SPAD_VERSION)
