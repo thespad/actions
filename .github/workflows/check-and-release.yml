@@ -58,13 +58,13 @@ jobs:
           echo "**** Retrieving external version ****"
           case ${{ inputs.release_type }} in
             github)
-              EXT_RELEASE=$(curl "${CURL_ARGS[@]}" "${{ inputs.release_url }}/releases/latest" | awk '/tag_name/{print $4;exit}' FS='[""]');
+              EXT_RELEASE=$(curl "${CURL_ARGS[@]}" -H "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" "${{ inputs.release_url }}/releases/latest" | jq -r '.tag_name');
               ;;
             github_tag)
-              EXT_RELEASE=$(curl "${CURL_ARGS[@]}" "${{ inputs.release_url }}/tags" | jq -r 'first(.[] | select(.name | contains("${{ inputs.release_name }}") )) | .name');
+              EXT_RELEASE=$(curl "${CURL_ARGS[@]}" -H "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" "${{ inputs.release_url }}/tags" | jq -r 'first(.[] | select(.name | contains("${{ inputs.release_name }}") )) | .name');
               ;;
             github_commit)
-              EXT_RELEASE=$(curl "${CURL_ARGS[@]}" "${{ inputs.release_url }}" | jq -r 'first(.[])' | cut -c1-8);
+              EXT_RELEASE=$(curl "${CURL_ARGS[@]}" -H "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" "${{ inputs.release_url }}" | jq -r 'first(.[])' | cut -c1-8);
               ;;
             alpine)
               EXT_RELEASE=$(curl "${CURL_ARGS[@]}" "http://dl-cdn.alpinelinux.org/alpine/${{ inputs.release_url }}/x86_64/APKINDEX.tar.gz" | tar -xz -C /tmp && awk '/^P:'"${{ inputs.release_name }}"'$/,/V:/' /tmp/APKINDEX | sed -n 2p | sed 's/^V://');
@@ -89,8 +89,8 @@ jobs:
           TAG="${{ inputs.branch_name }}"
           TOKEN=$(curl "${CURL_ARGS[@]}" \
             "https://ghcr.io/token?scope=repository%3A${{ inputs.repo_owner }}%2F${{ inputs.app_name }}%3Apull" \
-            | jq -r '.[]')
-          if [ "${TOKEN:0:1}" == "[" ]; then
+            | jq -r '.token //empty')
+          if [[ -z "${TOKEN} ]]; then
             IMAGE_VERSION="null"
             SPAD_VERSION="spad1"
           else
@@ -103,7 +103,7 @@ jobs:
               echo "No digest returned, perhaps the tag doesn't exist?"
             elif jq -e '.layers // empty' <<< "${MULTIDIGEST}" >/dev/null 2>&1; then
               # If there's a layer element it's a single-arch manifest so just get that digest
-              DIGEST=$(jq -r '.layers[0].digest' <<< "${MULTIDIGEST}")
+              DIGEST=$(jq -r '.config.digest' <<< "${MULTIDIGEST}")
             else
               # Otherwise it's multi-arch or has manifest annotations
               if jq -e '.manifests[]?.annotations // empty' <<< "${MULTIDIGEST}" >/dev/null 2>&1; then
@@ -140,8 +140,10 @@ jobs:
               SPAD_VERSION="spad1"
             elif [[ "${DIGEST}" == "unknown" ]]; then
               echo "**** Package exists but something is wrong with the manifest, using last release instead ****"
-              LAST_RELEASE=$(curl "${CURL_ARGS[@]}" "https://api.github.com/repos/${{ inputs.repo_owner }}/docker-${{ inputs.app_name }}/releases" | jq -r 'last((sort_by(.published_at) | .[] | select(.target_commitish == "${{ inputs.branch_name }}") | .tag_name))')
+              LAST_RELEASE=$(curl "${CURL_ARGS[@]}" -H "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" "https://api.github.com/repos/${{ inputs.repo_owner }}/docker-${{ inputs.app_name }}/releases" | jq -r 'last((sort_by(.published_at) | .[] | select(.target_commitish == "${{ inputs.branch_name }}") | .tag_name))')
               IMAGE_VERSION=$(echo ${LAST_RELEASE} | awk -F'-spad' '{print $1}')
+              SPAD_VERSION=$(echo ${LAST_RELEASE} | awk -F'-spad' '{print $2}')
+              SPAD_VERSION="spad$(( $SPAD_VERSION+1 ))"
             else
               IMAGE_INFO=$(curl "${CURL_ARGS[@]}" \
                 --header "Authorization: Bearer ${TOKEN}" \
