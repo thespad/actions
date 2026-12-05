@@ -3,25 +3,25 @@ name: Check for base image updates
 on:
   workflow_call:
     inputs:
-      repo_owner:
-        required: true
-        type: string
       app_name:
-        required: true
-        type: string
-      baseimage:
         required: true
         type: string
       basebranch:
         required: true
         type: string
-      prerelease:
-        required: false
-        type: boolean
+      baseimage:
+        required: true
+        type: string
       branch_name:
         required: false
         type: string
         default: main
+      prerelease:
+        required: false
+        type: boolean
+      repo_owner:
+        required: true
+        type: string
     secrets:
       repo_scoped_token:
         required: true
@@ -36,14 +36,15 @@ jobs:
         name: Fetch release version
         id: git-check
         run: |
-          BASE=$(curl -sL https://api.github.com/repos/linuxserver/docker-baseimage-${{ inputs.baseimage }}/releases)
+          CURL_ARGS=("--fail" "--connect-timeout" 2 "--retry" 5 "--retry-max-time" 30 "--retry-connrefused" "--silent" "--show-error" "--location")
+          BASE=$(curl "${CURL_ARGS[@]}" -H "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" https://api.github.com/repos/linuxserver/docker-baseimage-${{ inputs.baseimage }}/releases)
           if [ -z "${BASE}" ] || [ "${BASE}" == "null" ]; then
               echo "*** Could not get valid base image version. Check inputs. ***"
               exit 1
           fi
           BASETIME=$(date -d $(echo $BASE | \
             jq -r 'first(.[] | select(.tag_name | match("(${{ inputs.basebranch }})-[0-9a-z]{8}") | .captures[].string) .published_at)') +%s)
-          RELEASETIME=$(date -d $(curl -s "https://api.github.com/repos/${{ inputs.repo_owner }}/docker-${{ inputs.app_name }}/releases" | \
+          RELEASETIME=$(date -d $(curl "${CURL_ARGS[@]}" -H "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" "https://api.github.com/repos/${{ inputs.repo_owner }}/docker-${{ inputs.app_name }}/releases" | \
             jq -r 'first(.[] | select(.target_commitish == "${{ inputs.branch_name }}")).published_at') +%s)
           if [ $BASETIME -le $RELEASETIME ]; then
               echo "*** Baseimage release is older than latest container release, skipping ***"
@@ -67,9 +68,10 @@ jobs:
         name: Generate release tag
         id: gen_tags
         run: |
-          IMAGE_RELEASE=$(curl -s "https://api.github.com/repos/${{ inputs.repo_owner }}/docker-${{ inputs.app_name }}/releases" | jq -r 'last((sort_by(.published_at) | .[] | select(.target_commitish == "${{ inputs.branch_name }}") | .tag_name))')
-          APP_VERSION=$(echo $IMAGE_RELEASE | awk '{sub("-[^-]+$","")} 1')
-          SPAD_VERSION=$(( $(echo $IMAGE_RELEASE | awk -NF '-' '{print $NF}' | cut -c 5-8 | sed 's/^0*//')+1 ))
+          CURL_ARGS=("--fail" "--connect-timeout" 2 "--retry" 5 "--retry-max-time" 30 "--retry-connrefused" "--silent" "--show-error" "--location")
+          IMAGE_RELEASE=$(curl "${CURL_ARGS[@]}" -H "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" "https://api.github.com/repos/${{ inputs.repo_owner }}/docker-${{ inputs.app_name }}/releases" | jq -r 'last((sort_by(.published_at) | .[] | select(.target_commitish == "${{ inputs.branch_name }}") | .tag_name))')
+          APP_VERSION=$(echo $IMAGE_RELEASE | awk -F'-spad' '{print $1}')
+          SPAD_VERSION=$(( $(echo $IMAGE_RELEASE | awk -F'-spad' '{print $2}')+1 ))
           RELEASE_TAG=$APP_VERSION-spad$(printf $SPAD_VERSION)
           echo "**** Setting release tag to $RELEASE_TAG ****"
           echo "tag_name=${RELEASE_TAG}" >> $GITHUB_OUTPUT

@@ -3,14 +3,17 @@ name: Build Image On Release
 on:
   workflow_call:
     inputs:
-      target-arch:
-        required: true
-        type: string
-      repo_owner:
-        required: true
-        type: string
       app_name:
         required: true
+        type: string
+      branch_name:
+        required: true
+        type: string
+      dockerhub_user:
+        required: true
+        type: string
+      release_name:
+        required: false
         type: string
       release_type:
         required: true
@@ -18,16 +21,13 @@ on:
       release_url:
         required: false
         type: string
-      release_name:
-        required: false
-        type: string
-      dockerhub_user:
+      repo_owner:
         required: true
         type: string
       sign_image:
         required: true
         type: boolean
-      branch_name:
+      target-arch:
         required: true
         type: string
     secrets:
@@ -97,21 +97,22 @@ jobs:
         name: Generate release version
         id: gen_release
         run: |
+          CURL_ARGS=("--fail" "--connect-timeout" 2 "--retry" 5 "--retry-max-time" 30 "--retry-connrefused" "--silent" "--show-error" "--location")
           if [ -z ${{ github.event.release.tag_name }} ]; then
-            IMAGE_VERSION=$(curl -s "https://api.github.com/repos/${{ inputs.repo_owner }}/docker-${{ inputs.app_name }}/releases" | jq -r 'last((sort_by(.published_at) | .[] | select(.target_commitish == "${{ inputs.branch_name }}") | .tag_name)?)')
+            IMAGE_VERSION=$(curl "${CURL_ARGS[@]}" -H "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" "https://api.github.com/repos/${{ inputs.repo_owner }}/docker-${{ inputs.app_name }}/releases" | jq -r 'last((sort_by(.published_at) | .[] | select(.target_commitish == "${{ inputs.branch_name }}") | .tag_name)?)')
             if [ -z $IMAGE_VERSION ] || [ $IMAGE_VERSION == null ]; then
               case ${{ inputs.release_type }} in
                 github)
-                  IMAGE_VERSION=$(curl -sX GET "${{ inputs.release_url }}/releases/latest" | awk '/tag_name/{print $4;exit}' FS='[""]');
+                  IMAGE_VERSION=$(curl "${CURL_ARGS[@]}" -H "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" "${{ inputs.release_url }}/releases/latest" | awk '/tag_name/{print $4;exit}' FS='[""]');
                   ;;
                 github_commit)
-                  IMAGE_VERSION=$(curl -sL "${{ inputs.release_url }}" | jq -r 'first(.[])' | cut -c1-8);
+                  IMAGE_VERSION=$(curl "${CURL_ARGS[@]}" -H "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" "${{ inputs.release_url }}" | jq -r 'first(.[])' | cut -c1-8);
                   ;;
                 github_tag)
-                  IMAGE_VERSION=$(curl -sX GET "${{ inputs.release_url }}/tags" | jq -r 'first(.[] | select(.name | contains("${{ inputs.release_name }}") )) | .name');
+                  IMAGE_VERSION=$(curl "${CURL_ARGS[@]}" -H "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" "${{ inputs.release_url }}/tags" | jq -r 'first(.[] | select(.name | contains("${{ inputs.release_name }}") )) | .name');
                   ;;
                 alpine)
-                  IMAGE_VERSION=$(curl -sL "http://dl-cdn.alpinelinux.org/alpine/${{ inputs.release_url }}/x86_64/APKINDEX.tar.gz" | tar -xz -C /tmp && awk '/^P:'"${{ inputs.release_name }}"'$/,/V:/' /tmp/APKINDEX | sed -n 2p | sed 's/^V://');
+                  IMAGE_VERSION=$(curl "${CURL_ARGS[@]}" "http://dl-cdn.alpinelinux.org/alpine/${{ inputs.release_url }}/x86_64/APKINDEX.tar.gz" | tar -xz -C /tmp && awk '/^P:'"${{ inputs.release_name }}"'$/,/V:/' /tmp/APKINDEX | sed -n 2p | sed 's/^V://');
                   ;;
                 script)
                   if test -f "./get-version.sh"; then
@@ -164,15 +165,16 @@ jobs:
         env:
           CI_COMMIT_MESSAGE: CI Build Workflow Updates
         run: |
+          CURL_ARGS=("--fail" "--connect-timeout" 2 "--retry" 5 "--retry-max-time" 30 "--retry-connrefused" "--silent" "--show-error" "--location")
           FILE_BASE64=$(base64 <<< "${{ steps.gen_release.outputs.app_version }}")
-          FILE_BLOB=$(curl -L \
+          FILE_BLOB=$(curl "${CURL_ARGS[@]}" \
             -H "Accept: application/vnd.github.object" \
             -H "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" \
             -H "X-GitHub-Api-Version: 2022-11-28" \
             https://api.github.com/repos/${{ inputs.repo_owner }}/docker-${{ inputs.app_name }}/contents/version.txt?ref=${{ inputs.branch_name }})
           if jq -re .sha <<< ${FILE_BLOB} 2> /dev/null; then
             FILE_SHA=$(jq -r .sha <<< ${FILE_BLOB})
-            curl -L \
+            curl "${CURL_ARGS[@]}" \
               -X PUT \
               -H "Accept: application/vnd.github+json" \
               -H "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" \
@@ -180,7 +182,7 @@ jobs:
               https://api.github.com/repos/${{ inputs.repo_owner }}/docker-${{ inputs.app_name }}/contents/version.txt \
               -d "{\"branch\":\"${{ inputs.branch_name }}\",\"sha\":\"${FILE_SHA}\",\"message\":\"${{ env.CI_COMMIT_MESSAGE }}\",\"content\":\"${FILE_BASE64}\"}"
           else
-            curl -L \
+            curl "${CURL_ARGS[@]}" \
               -X PUT \
               -H "Accept: application/vnd.github+json" \
               -H "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" \
