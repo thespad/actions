@@ -137,6 +137,7 @@ jobs:
             ./docker-bake.hcl
             cwd://${{ steps.docker_meta.outputs.bake-file }}
           set: |
+            image.args.GITHUB_TOKEN=${{ secrets.GITHUB_TOKEN }}
             image.args.BUILD_DATE=${{ steps.gen_date.outputs.build_date }}
             image.args.VERSION=${{ steps.gen_release.outputs.tag_name }}
             image.args.APP_VERSION=${{ steps.gen_release.outputs.app_version }}
