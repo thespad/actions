@@ -56,29 +56,35 @@ jobs:
         run: |
           CURL_ARGS=("--fail" "--connect-timeout" 2 "--retry" 5 "--retry-max-time" 30 "--retry-connrefused" "--silent" "--show-error" "--location")
           echo "**** Retrieving external version ****"
-          case ${{ inputs.release_type }} in
-            github)
-              EXT_RELEASE=$(curl "${CURL_ARGS[@]}" -H "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" "${{ inputs.release_url }}/releases/latest" | jq -r '.tag_name');
-              ;;
-            github_tag)
-              EXT_RELEASE=$(curl "${CURL_ARGS[@]}" -H "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" "${{ inputs.release_url }}/tags" | jq -r 'first(.[] | select(.name | contains("${{ inputs.release_name }}") )) | .name');
-              ;;
-            github_commit)
-              EXT_RELEASE=$(curl "${CURL_ARGS[@]}" -H "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" "${{ inputs.release_url }}" | jq -r 'first(.[])' | cut -c1-8);
-              ;;
-            alpine)
-              EXT_RELEASE=$(curl "${CURL_ARGS[@]}" "http://dl-cdn.alpinelinux.org/alpine/${{ inputs.release_url }}/x86_64/APKINDEX.tar.gz" | tar -xz -C /tmp && awk '/^P:'"${{ inputs.release_name }}"'$/,/V:/' /tmp/APKINDEX | sed -n 2p | sed 's/^V://');
-              ;;
-            script)
-              if test -f "./get-version.sh"; then
-                EXT_RELEASE=$(bash "./get-version.sh");
-              fi
-              ;;
-          esac
-          if [ -z "${EXT_RELEASE}" ] || [ "${EXT_RELEASE}" == "null" ]; then
-            echo "**** Can't retrieve external version, exiting ****"
-            exit 1
-          fi
+          sleep=5
+          for ((i=0; i <= 3; i++)); do
+            case ${{ inputs.release_type }} in
+              github)
+                EXT_RELEASE=$(curl "${CURL_ARGS[@]}" -H "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" "${{ inputs.release_url }}/releases/latest" | jq -r '.tag_name');
+                ;;
+              github_tag)
+                EXT_RELEASE=$(curl "${CURL_ARGS[@]}" -H "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" "${{ inputs.release_url }}/tags" | jq -r 'first(.[] | select(.name | contains("${{ inputs.release_name }}") )) | .name');
+                ;;
+              github_commit)
+                EXT_RELEASE=$(curl "${CURL_ARGS[@]}" -H "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" "${{ inputs.release_url }}" | jq -r 'first(.[])' | cut -c1-8);
+                ;;
+              alpine)
+                EXT_RELEASE=$(curl "${CURL_ARGS[@]}" "http://dl-cdn.alpinelinux.org/alpine/${{ inputs.release_url }}/x86_64/APKINDEX.tar.gz" | tar -xz -C /tmp && awk '/^P:'"${{ inputs.release_name }}"'$/,/V:/' /tmp/APKINDEX | sed -n 2p | sed 's/^V://');
+                ;;
+              script)
+                if test -f "./get-version.sh"; then
+                  EXT_RELEASE=$(bash "./get-version.sh");
+                fi
+                ;;
+            esac
+            if [[ -z "${EXT_RELEASE}" ]] || [[ "${EXT_RELEASE}" == "null" ]] || [[ "${EXT_RELEASE}" =~ 'API rate' ]]; then
+              echo "**** Couldn't retrieve external version, retrying ****"
+              sleep "${sleep}"
+              sleep=$((sleep*2))
+            else
+              break
+            fi
+          done
 
           EXT_RELEASE=$(echo ${EXT_RELEASE} | sed 's/[~,%@+;:/]//g')
 
