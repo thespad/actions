@@ -86,7 +86,7 @@ jobs:
             fi
           done
 
-          EXT_RELEASE=$(echo ${EXT_RELEASE} | sed 's/[~,%@+;:/]//g')
+          EXT_RELEASE=$(echo "${EXT_RELEASE}" | sed 's/[~,%@+;:/]//g')
 
           echo "**** External version: ${EXT_RELEASE} ****"
           echo "**** Retrieving last pushed version ****"
@@ -94,9 +94,8 @@ jobs:
           IMAGE="${{ inputs.repo_owner }}/${{ inputs.app_name }}"
           TAG="${{ inputs.branch_name }}"
           TOKEN=$(curl "${CURL_ARGS[@]}" \
-            "https://ghcr.io/token?scope=repository%3A${{ inputs.repo_owner }}%2F${{ inputs.app_name }}%3Apull" \
-            | jq -r '.token //empty')
-          if [[ -z "${TOKEN} ]]; then
+            "https://ghcr.io/token?scope=repository%3A${{ inputs.repo_owner }}%2F${{ inputs.app_name }}%3Apull" | jq -r '.token //empty')
+          if [[ -z "${TOKEN}" ]]; then
             IMAGE_VERSION="null"
             SPAD_VERSION="spad1"
           else
@@ -147,19 +146,19 @@ jobs:
             elif [[ "${DIGEST}" == "unknown" ]]; then
               echo "**** Package exists but something is wrong with the manifest, using last release instead ****"
               LAST_RELEASE=$(curl "${CURL_ARGS[@]}" -H "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" "https://api.github.com/repos/${{ inputs.repo_owner }}/docker-${{ inputs.app_name }}/releases" | jq -r 'last((sort_by(.published_at) | .[] | select(.target_commitish == "${{ inputs.branch_name }}") | .tag_name))')
-              IMAGE_VERSION=$(echo ${LAST_RELEASE} | awk -F'-spad' '{print $1}')
-              SPAD_VERSION=$(echo ${LAST_RELEASE} | awk -F'-spad' '{print $2}')
-              SPAD_VERSION="spad$(( $SPAD_VERSION+1 ))"
+              IMAGE_VERSION=$(echo "${LAST_RELEASE}" | awk -F'-spad' '{print $1}')
+              SPAD_VERSION=$(echo "${LAST_RELEASE}" | awk -F'-spad' '{print $2}')
+              SPAD_VERSION="spad$(( "${SPAD_VERSION}"+1 ))"
             else
               IMAGE_INFO=$(curl "${CURL_ARGS[@]}" \
                 --header "Authorization: Bearer ${TOKEN}" \
                 "https://ghcr.io/v2/${IMAGE}/blobs/${DIGEST}" \
                 | jq -r '.config')
-              IMAGE_RELEASE=$(echo ${IMAGE_INFO} | jq -r '.Labels."org.opencontainers.image.version"')
-              IMAGE_VERSION=$(echo ${IMAGE_RELEASE} | awk -F'-spad' '{print $1}')
-              IMAGE_VERSION=$(sed 's/[a-z][a-z][a-z]64-//' <<< ${IMAGE_VERSION})
-              SPAD_VERSION=$(echo ${IMAGE_RELEASE} | awk -F'-spad' '{print $2}')
-              SPAD_VERSION="spad$(( $SPAD_VERSION+1 ))"
+              IMAGE_RELEASE=$(echo "${IMAGE_INFO}" | jq -r '.Labels."org.opencontainers.image.version"')
+              IMAGE_VERSION=$(echo "${IMAGE_RELEASE}" | awk -F'-spad' '{print $1}')
+              IMAGE_VERSION="$(sed 's/[a-z][a-z][a-z]64-//' <<< ${IMAGE_VERSION})"
+              SPAD_VERSION=$(echo "${IMAGE_RELEASE}" | awk -F'-spad' '{print $2}')
+              SPAD_VERSION="spad$(( "${SPAD_VERSION}"+1 ))"
             fi
           fi
 
