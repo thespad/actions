@@ -224,7 +224,7 @@ jobs:
           persist-credentials: false
       -
         name: Docker Hub Description
-        uses: peter-evans/dockerhub-description@v5.0.0
+        uses: peter-evans/dockerhub-description@v5.0.1
         with:
           username: ${{ inputs.dockerhub_user }}
           password: ${{ secrets.dockerhub_password }}
